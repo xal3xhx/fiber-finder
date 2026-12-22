@@ -114,6 +114,38 @@
       }));
   }
 
+  /** Type-ahead: up to `max` US address guesses for a partly typed address.
+   *  One try, no retries (the next keystroke supersedes it), abortable, memo-cached for the session. */
+  const suggestMemo = new Map();
+  async function suggest(q, signal, max) {
+    max = max || 5;
+    const key = q.trim().toLowerCase().replace(/\s+/g, " ");
+    if (suggestMemo.has(key)) return suggestMemo.get(key);
+    await pacePhoton();
+    if (signal && signal.aborted) throw new DOMException("aborted", "AbortError");
+    const res = await fetch(`${PHOTON}/api/?q=${encodeURIComponent(q)}&limit=15&lang=en`, { signal });
+    if (!res.ok) throw new NetError("address lookup", `HTTP ${res.status}`);
+    const j = await res.json();
+    const seen = new Set(), out = [];
+    for (const f of j.features || []) {
+      const pr = f.properties || {};
+      if ((pr.countrycode || "").toUpperCase() !== "US") continue;
+      if (!pr.housenumber && !pr.street && pr.type !== "street") continue; // skip cities, parks, shops without an address
+      const label = photonLabel(pr);
+      if (seen.has(label)) continue;
+      seen.add(label);
+      out.push({
+        label, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
+        state: stateCode(pr.state), exact: !!pr.housenumber, source: "OpenStreetMap",
+      });
+    }
+    // full addresses first, then streets; keep Photon's relevance order within each
+    const ranked = out.filter((c) => c.exact).concat(out.filter((c) => !c.exact)).slice(0, max);
+    if (suggestMemo.size > 200) suggestMemo.clear();
+    suggestMemo.set(key, ranked);
+    return ranked;
+  }
+
   function geocodeCensus(q) {
     // JSONP: the Census geocoder doesn't send CORS headers.
     return new Promise((resolve, reject) => {
@@ -336,5 +368,5 @@
     }, bypass);
   }
 
-  FF.api = { cache, geocode, reverseLabel, routeTable, routeSummary, stateAtAddress, stateFiberRing, stateMetaLoad, fccAtAddress, fccFiberRing, fccResolve, fccVintage, NetError };
+  FF.api = { cache, geocode, suggest, reverseLabel, routeTable, routeSummary, stateAtAddress, stateFiberRing, stateMetaLoad, fccAtAddress, fccFiberRing, fccResolve, fccVintage, NetError };
 })(globalThis.FF = globalThis.FF || {});

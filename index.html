@@ -20,11 +20,17 @@
       Fiber Finder
     </div>
     <h1>How close is fiber to my house?</h1>
-    <p class="sub">Type your address. We check public broadband maps and measure how far each fiber company's nearest connection is, by road.</p>
+    <p class="sub">Start typing your address and pick it from the list. We check public broadband maps and measure how far each fiber company's nearest connection is, by road.</p>
     <form id="search" class="search" autocomplete="off">
       <label class="sr" for="q">Your address</label>
-      <input id="q" name="q" type="search" placeholder="Street address, town, state" required>
+      <div class="qwrap">
+        <input id="q" name="q" type="search" placeholder="Start typing your address…" required
+          role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sugg" aria-describedby="suggHelp">
+        <ul id="sugg" class="sugg" role="listbox" aria-label="Address suggestions" hidden></ul>
+      </div>
       <button class="btn" type="submit">Check my address</button>
+      <span id="suggHelp" class="sr">Suggestions appear as you type. Use the up and down arrows to choose one, then Enter.</span>
+      <span id="suggLive" class="sr" aria-live="polite"></span>
     </form>
     <div id="choices" class="choices" hidden aria-live="polite"></div>
     <div id="picked" class="picked" hidden></div>
