@@ -1,0 +1,32 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Provider data is valid and up to date
+        run: |
+          node scripts/build-providers.mjs
+          git diff --exit-code js/providers-data.js
+      - run: node --test tests/*.test.mjs
+      - name: Build bundle
+        run: |
+          NAME=fiber-finder-${GITHUB_REF_NAME}
+          mkdir -p "dist/$NAME"
+          cp -r index.html style.css providers.json LICENSE README.md js vendor "dist/$NAME/"
+          (cd dist && zip -qr "$NAME.zip" "$NAME")
+          echo "ZIP=dist/$NAME.zip" >> "$GITHUB_ENV"
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "$ZIP" --title "Fiber Finder $GITHUB_REF_NAME" \
+            --notes "Download the zip, unzip it, and open index.html in your browser. Or use the hosted page: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/"

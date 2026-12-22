@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fiber Finder – how close is fiber to my house?</title>
+<meta name="description" content="Type your address to see which internet providers serve it and how far each fiber company's nearest connection is, by road.">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0D0D1A" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#F7F5FC" media="(prefers-color-scheme: light)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237C3AED' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M2 12c3-6 7-6 10 0s7 6 10 0'/%3E%3Ccircle cx='12' cy='12' r='2.2' fill='%237C3AED'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 12c3-6 7-6 10 0s7 6 10 0"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></svg>
+      Fiber Finder
+    </div>
+    <h1>How close is fiber to my house?</h1>
+    <p class="sub">Type your address. We check public broadband maps and measure how far each fiber company's nearest connection is, by road.</p>
+    <form id="search" class="search" autocomplete="off">
+      <label class="sr" for="q">Your address</label>
+      <input id="q" name="q" type="search" placeholder="Street address, town, state" required>
+      <button class="btn" type="submit">Check my address</button>
+    </form>
+    <div id="choices" class="choices" hidden aria-live="polite"></div>
+    <div id="picked" class="picked" hidden></div>
+  </div>
+</header>
+
+<main class="wrap" id="main">
+  <section id="intro" class="intro">
+    <div class="card">
+      <h2>What you'll get</h2>
+      <ul>
+        <li><b>Who serves your address</b>, with the type of connection (fiber, cable, wireless, satellite), speeds, phone numbers and prices.</li>
+        <li><b>How far fiber is from you</b>: the driving distance to each fiber company's nearest connected home.</li>
+        <li><b>Where the maps disagree.</b> The national FCC map often shows fiber that isn't really there. In New York we compare it with the state's own map, which is checked address by address.</li>
+      </ul>
+      <p class="small">Works anywhere in the US. New York addresses get extra detail from the state map.</p>
+    </div>
+  </section>
+
+  <section id="results" hidden>
+    <div class="progress" id="progress" aria-live="polite">
+      <span id="progressText">Searching for fiber nearby:</span>
+      <div class="rings" id="rings"></div>
+      <button class="btn ghost" id="farther" type="button" hidden>Search farther (10 mi)</button>
+    </div>
+
+    <div id="tabsWrap">
+      <div class="tabs" role="tablist" id="tabs" aria-label="Which map to use">
+        <button class="tab" role="tab" type="button" data-src="state" id="tab-state" aria-selected="true" aria-controls="panel">New York State map</button>
+        <button class="tab" role="tab" type="button" data-src="fcc" id="tab-fcc" aria-selected="false" aria-controls="panel" tabindex="-1">FCC national map</button>
+      </div>
+      <p class="tabnote" id="tabnote"></p>
+    </div>
+
+    <div id="panel" role="tabpanel" aria-labelledby="tab-state">
+    <section class="answer" id="answer" aria-live="polite"></section>
+
+    <section class="card" id="nearestCard">
+      <h2>Nearest fiber, by company</h2>
+      <p class="hint" id="nearestHint"></p>
+      <div id="nearest"></div>
+    </section>
+
+    <div class="grid">
+      <section class="card">
+        <h2 id="atTitle">Who serves your address</h2>
+        <p class="hint" id="atHint"></p>
+        <div id="at"></div>
+        <p class="small" id="priceNote"></p>
+      </section>
+      <section class="card">
+        <h2>Map</h2>
+        <p class="hint">Your address and each company's nearest fiber.</p>
+        <div id="map" class="map" role="region" aria-label="Map of your address and nearby fiber"></div>
+        <div class="legend" id="legend"></div>
+      </section>
+    </div>
+
+    <section class="disagree" id="disagree" hidden></section>
+    </div>
+
+    <div class="actions">
+      <button class="btn" id="copy" type="button">Copy results (for notes)</button>
+      <button class="btn ghost" id="share" type="button">Share link</button>
+      <button class="btn ghost" id="again" type="button">Check another address</button>
+      <button class="linkbtn" id="refresh" type="button">Refresh data</button>
+    </div>
+    <p class="toast" id="toast" role="status" hidden></p>
+  </section>
+
+  <details class="card faq">
+    <summary>How does this work?</summary>
+    <ul>
+      <li><b>New York State map:</b> the NY Department of Public Service publishes which companies serve each address. It's checked address by address, so it's usually the most accurate.</li>
+      <li><b>FCC national map:</b> covers the whole US but groups homes into small areas. If a company serves even one home in an area with fiber, the FCC map can make the whole area look like it has fiber. We show how many homes in the area each company actually reports.</li>
+      <li><b>Distances</b> are driving distances along public roads to the nearest home a company says it serves with fiber. If the road service isn't answering, we show straight-line distance and say so.</li>
+      <li><b>Prices</b> come from each company's own website, mostly its official "broadband facts" price label. The big number is the regular monthly rate, unless it's marked “discounted price”: some companies only publish an Auto Pay or intro price. Prices change, so always confirm with the company.</li>
+      <li><b>Privacy:</b> this page has no server of its own. Your address goes only to the public map services listed below, straight from your browser. Recent results are saved on your device for a week so repeat visits are fast; “Refresh data” fetches everything again.</li>
+    </ul>
+  </details>
+
+  <footer>
+    Data: <span class="ny-only"><a href="https://mapmybroadband.dps.ny.gov/" target="_blank" rel="noopener">New York State broadband map</a> · </span>
+    <a href="https://www.fcc.gov/BroadbandData" target="_blank" rel="noopener">FCC Broadband Data Collection</a> via Esri Living Atlas ·
+    Addresses: <a href="https://photon.komoot.io/" target="_blank" rel="noopener">Photon</a> / US Census ·
+    Road distance: <a href="https://project-osrm.org/" target="_blank" rel="noopener">OSRM</a> ·
+    Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors.
+    Not affiliated with any internet provider or government agency.
+    <span id="version"></span>
+  </footer>
+</main>
+
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="js/core.js"></script>
+<script src="js/providers-data.js"></script>
+<script src="js/api.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

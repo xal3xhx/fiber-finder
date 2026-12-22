@@ -1,0 +1,12 @@
+{
+  "name": "fiber-finder",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Static page: how close is fiber to my house?",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "providers": "node scripts/build-providers.mjs",
+    "label-watch": "node scripts/label-watch.mjs"
+  }
+}
