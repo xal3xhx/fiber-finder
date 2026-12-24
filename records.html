@@ -34,6 +34,10 @@
     </form>
     <p class="small" id="skip"><a href="#" id="manual">Or skip the lookup and fill everything in by hand</a></p>
     <div id="choices" class="choices" hidden aria-live="polite"></div>
+    <div id="lookupProgress" class="lookup" hidden>
+      <div class="lookup-bar" id="lookupBar" role="progressbar" aria-label="Looking up your address" aria-valuemin="0" aria-valuemax="4" aria-valuenow="0"><span id="lookupFill"></span></div>
+      <ul class="lookup-steps" id="lookupSteps"></ul>
+    </div>
     <div id="status" class="picked" aria-live="polite" hidden></div>
   </div>
 </header>
@@ -53,11 +57,15 @@
       <h2>1. Check the facts</h2>
       <p class="hint" id="factsHint">Filled in from state data. Fix anything that's wrong; the letters update as you type.</p>
       <div class="formgrid">
-        <label>Road the fiber would run along
-          <select id="f_road_pick"></select>
-          <input id="f_road" type="text" placeholder="e.g. Main Street (NY Route 5)" aria-label="Road name as it will appear in the letters">
-          <span class="small">Pick a road above, or type it here exactly as it should appear in the letters.</span>
-        </label>
+        <div class="field wide">
+          <label for="f_road">Road the fiber would run along</label>
+          <input id="f_road" type="text" placeholder="e.g. Main Street (NY Route 5)" aria-describedby="roadHint">
+          <span class="small" id="roadHint">Usually your own street. It appears in the letters exactly as written here.</span>
+          <div id="roadPickWrap" hidden>
+            <span class="small">Roads the state has on record here (tap one to use it):</span>
+            <div class="roadpick" id="f_road_pick" role="group" aria-label="Roads the state has on record near this address"></div>
+          </div>
+        </div>
         <label>Who owns that road
           <select id="f_owner">
             <option value="state">New York State (NYSDOT)</option>
@@ -69,28 +77,33 @@
           </select>
           <span class="small" id="ownerNote"></span>
         </label>
-        <label>Town or city <span class="small">(where the property is, which can differ from your mailing address)</span>
+        <label>Stretch of road
+          <input id="f_between" type="text" placeholder="e.g. Elm St and the town line">
+          <span class="small">Optional. Makes permit searches exact.</span>
+        </label>
+        <label>Records since
+          <input id="f_since" type="text">
+          <span class="small">The last couple of years is a good start.</span>
+        </label>
+        <label>Town or city
           <input id="f_muni" type="text" placeholder="e.g. Greenfield">
+          <span class="small">Where the property is. It can differ from your mailing address.</span>
         </label>
         <label>It's a
           <select id="f_munitype"><option>Town</option><option>City</option></select>
         </label>
-        <label>Village <span class="small">(only if you live inside one)</span>
+        <label>Village
           <input id="f_village" type="text" placeholder="leave blank if none">
+          <span class="small">Only if you live inside one.</span>
         </label>
         <label>County
           <input id="f_county" type="text" placeholder="e.g. Onondaga">
         </label>
-        <label class="wide">Stretch of road <span class="small">(optional: makes permit searches exact)</span>
-          <input id="f_between" type="text" placeholder="e.g. Elm St and the town line">
+        <label class="check"><input id="f_nyc" type="checkbox"> <span>I'm in New York City (the five boroughs)</span></label>
+        <label class="wide">Internet companies
+          <textarea id="f_companies" rows="4"></textarea>
+          <span class="small">Wired companies that serve your area, one per line. The phone company is included because it shares most poles.</span>
         </label>
-        <label class="wide">Internet companies <span class="small">(wired companies that serve your area, one per line; we add Verizon because it shares most poles)</span>
-          <textarea id="f_companies" rows="3"></textarea>
-        </label>
-        <label>Records since
-          <input id="f_since" type="text">
-        </label>
-        <label><input id="f_nyc" type="checkbox"> I'm in New York City (the five boroughs)</label>
       </div>
     </section>
 
@@ -122,7 +135,7 @@
         <li><b>Cost:</b> electronic copies are often free. Paper copies can cost up to 25¢ a page. Each request asks them to tell you before fees pass $25.</li>
         <li><b>Some details may be withheld.</b> Companies often ask agencies to keep network maps confidential, and the law allows that for trade secrets and infrastructure security. Permits, franchise agreements, and the existence of public fiber usually aren't secret.</li>
         <li><b>No reply?</b> Call the office with your reference number. Under the FOIL rules, an agency that never responds has legally denied your request, so you can appeal.</li>
-        <li><b>Denied?</b> You have 30 days to appeal in writing. <a href="#" id="showAppeal">Show the appeal letter</a></li>
+        <li><b>Denied?</b> You have 30 days to appeal in writing. <a href="#" id="showAppeal" aria-expanded="false" aria-controls="appealBox">Show the appeal letter</a></li>
       </ul>
       <div id="appealBox" hidden>
         <div class="letter"><pre id="appeal"></pre><button class="btn ghost copybtn" data-copy="appeal" type="button">Copy appeal letter</button></div>
@@ -140,7 +153,7 @@
     </section>
   </section>
 
-  <p class="toast" id="toast" role="status" hidden></p>
+  <p class="toast floating" id="toast" role="status" hidden></p>
 
   <footer>
     Facts from: <a href="https://mapmybroadband.dps.ny.gov/" target="_blank" rel="noopener">New York State broadband map</a> (addresses and providers) ·

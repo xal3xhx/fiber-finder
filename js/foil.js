@@ -64,14 +64,35 @@
     return best;
   }
 
-  /** Nearby road segments -> unique roads sorted by distance: [{ key, label, name, route, owner, distM, attrs }]. */
-  function rankRoads(p, features) {
+  const WORDS = { street: "st", avenue: "ave", av: "ave", road: "rd", lane: "ln", la: "ln", drive: "dr", court: "ct", place: "pl", boulevard: "blvd", highway: "hwy", turnpike: "tpke", tpk: "tpke", terrace: "ter", circle: "cir", parkway: "pkwy", extension: "ext", square: "sq", trail: "trl", north: "n", south: "s", east: "e", west: "w", mount: "mt" };
+  /** "South State Street" and "S STATE ST" give the same key. */
+  function streetKey(s) {
+    return String(s || "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean).map((w) => WORDS[w] || w).join(" ");
+  }
+  const TYPES = ["st", "ave", "rd", "ln", "dr", "ct", "pl", "blvd", "hwy", "tpke", "ter", "cir", "pkwy", "ext", "sq", "trl", "way", "row", "path", "loop", "run", "xing"];
+  /** Same street? Exact once normalised, or equal when one record simply left the street type off
+   *  ("EAST WASHINGTON" for East Washington Street). "Washington St" and "Washington Ave" stay different. */
+  function sameStreet(a, b) {
+    const ka = streetKey(a), kb = streetKey(b);
+    if (!ka || !kb) return false;
+    if (ka === kb) return true;
+    const split = (k) => { const w = k.split(" "); return w.length > 1 && TYPES.includes(w[w.length - 1]) ? [w.slice(0, -1).join(" "), w[w.length - 1]] : [k, ""]; };
+    const [ca, ta] = split(ka), [cb, tb] = split(kb);
+    return ca === cb && (!ta || !tb);
+  }
+  const NOT_ROADS = ["Ramp", "Non-Mainline"]; // slip lanes, rest areas, paths
+
+  /** Nearby road segments -> unique roads: [{ key, label, name, route, owner, distM, attrs, matched }].
+   *  Sorted by distance, except that the road matching `street` (the address's own street, from the
+   *  state address record) goes first: the nearest line on the map is often a side street or a spur. */
+  function rankRoads(p, features, street) {
     const byKey = new Map();
     for (const f of features || []) {
       const a = f.attributes || {};
+      if (NOT_ROADS.includes(a.Roadway_Type)) continue;
       const route = routeLabel(a);
-      // Inventory names sometimes repeat the route numbers ("CHURCH AVE NY 50/NY 67"): drop that tail.
-      const name = titleCase(String(a.Roadway_Name || "").replace(/\s+((US|NY|I|CR|SR)[ -]?\d+\w*)(\s*\/\s*(US|NY|I|CR|SR)[ -]?\d+\w*)*\s*$/i, ""));
+      // Inventory names sometimes repeat the route numbers ("CHURCH AVE NY 50/NY 67"): drop that tail. "LA" is Lane.
+      const name = titleCase(String(a.Roadway_Name || "").replace(/\s+((US|NY|I|CR|SR)[ -]?\d+\w*)(\s*\/\s*(US|NY|I|CR|SR)[ -]?\d+\w*)*\s*$/i, "").replace(/\sLA$/i, " LN"));
       if (!name && !route) continue;
       const key = `${name}|${route}`;
       const d = distToPathsM(p, (f.geometry && f.geometry.paths) || []);
@@ -80,7 +101,40 @@
         byKey.set(key, { key, name, route, label: route && name ? `${name} (${route})` : route || name, owner: roadOwner(a), distM: d, attrs: a });
       }
     }
-    return [...byKey.values()].sort((x, y) => x.distM - y.distM);
+    let list = [...byKey.values()];
+    // The same route recorded twice along one line, once with its street name: keep the named one.
+    list = list.filter((r) => r.name || !list.some((o) => o.name && o.route === r.route && o.distM <= r.distM + 15));
+    list.sort((x, y) => x.distM - y.distM);
+    const want = streetKey(street);
+    if (want) {
+      const proper = String(street).trim();
+      let i = list.findIndex((r) => r.name && streetKey(r.name) === want);
+      if (i < 0) i = list.findIndex((r) => r.name && sameStreet(r.name, street));
+      let m = null;
+      if (i >= 0) m = list.splice(i, 1)[0];
+      else if (list.length && !list[0].name && list[0].distM <= 60) m = list.shift(); // a numbered route with no street name on record
+      if (m) {
+        m.name = proper; m.label = m.route ? `${proper} (${m.route})` : proper; m.matched = true;
+        list.unshift(m);
+      }
+    }
+    return list;
+  }
+
+  /** Fallback when no address record is near: the road inventory also knows the municipality and county. */
+  function placeFromRoad(a) {
+    a = a || {};
+    const county = String(a.County_Name || "").trim();
+    const muni = String(a.Located_Muni_Name || "").trim();
+    const type = String(a.Located_Muni_Type || "").trim().toLowerCase();
+    const nyc = isNYC(county, "");
+    return {
+      county, nyc,
+      municipality: nyc ? "New York City" : type === "village" ? "" : muni, // a village record doesn't say which town it's in
+      municipalityType: nyc || type === "city" ? "City" : "Town",
+      village: !nyc && type === "village" ? muni : "",
+      street: "",
+    };
   }
 
   /** NY address point attributes -> municipality facts. MunicipalityType: 1 city, 2 town, 3 village. */
@@ -124,7 +178,9 @@
       const n = legalName(r.providerName || r.name);
       if (n && !out.includes(n)) out.push(n);
     }
-    if (!out.some((n) => /^Verizon/.test(n))) out.push("Verizon New York Inc."); // owns phone lines/poles statewide outside a few areas
+    // Verizon is the phone company (and shares the poles) in most of the state, but not where another one is.
+    const otherPhone = /frontier|windstream|kinetic|consolidated comm|\btds\b/i;
+    if (!out.some((n) => /^Verizon/.test(n)) && !out.some((n) => otherPhone.test(n))) out.push("Verizon New York Inc.");
     return out;
   }
 
@@ -214,7 +270,8 @@
         ].join("\n"),
       });
     } else {
-      const roadIsLocal = ["town", "city"].includes(owner.kind);
+      const villageRoad = owner.kind === "city" && !!f.village; // "city or village" street inside a village: the village's
+      const roadIsLocal = ["town", "city"].includes(owner.kind) && !villageRoad;
       reqs.push({
         id: "clerk", title: `${muniType} clerk`, to: `${muniType} Clerk (Records Access Officer), ${muniType} of ${muniName}`,
         how: [{ label: `Look for "FOIL" on the ${muniType.toLowerCase()} website, or email the clerk`, url: "" }],
@@ -250,14 +307,13 @@
             `${FOIL} the following records held by the Village of ${f.village}:`,
             "",
             `1. The current cable television franchise agreements with ${companies}, including service-area maps, build-out schedules, and line-extension provisions.`,
-            `2. Road-opening, right-of-way, or permit records since ${since} for telecommunications or fiber optic work on ${road} within the Village, including applicant names and any plans or drawings.`,
+            `2. Road-opening, right-of-way, or permit records since ${since} for telecommunications or fiber optic work on ${road} within the Village${villageRoad ? ", which I understand is maintained by the Village" : ""}, including applicant names and any plans or drawings.`,
             "3. Any maps or records showing fiber optic cable or conduit, municipal or private, along that road.",
             "",
-            CLOSE,
-            ` If any of these records are held by the ${muniType} of ${muniName} rather than the Village, I'd appreciate a pointer to the right office.`,
+            `${CLOSE} If any of these records are held by the ${muniType} of ${muniName} rather than the Village, I'd appreciate a pointer to the right office.`,
             "",
             signature(f),
-          ].join("\n").replace(`${CLOSE}\n `, `${CLOSE}`),
+          ].join("\n"),
         });
       }
 
@@ -334,5 +390,5 @@
     return parts.join("\n");
   }
 
-  FF.foil = { PORTALS, isNYC, roadOwner, routeLabel, distToPathsM, rankRoads, placeFacts, legalName, franchiseCompanies, defaultSince, buildRequests, appealLetter, blanksIn, toText };
+  FF.foil = { PORTALS, isNYC, roadOwner, routeLabel, distToPathsM, streetKey, sameStreet, rankRoads, placeFacts, placeFromRoad, legalName, franchiseCompanies, defaultSince, buildRequests, appealLetter, blanksIn, toText };
 })(globalThis.FF = globalThis.FF || {});

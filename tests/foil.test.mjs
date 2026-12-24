@@ -51,7 +51,77 @@ test("closest road wins, duplicates merge, route and name combine", () => {
   assert.equal(roads[1].label, "Elm St");
 });
 
+test("the address's own street beats a nearer side street, and takes the address's spelling", () => {
+  const p = { lat: 43.0, lon: -76.0 };
+  const near = [[-76.0002, 42.9990], [-76.0002, 43.0010]];   // ~16 m: a spur
+  const mid = [[-76.0005, 42.9990], [-76.0005, 43.0010]];    // ~40 m: the real street
+  const roads = F.rankRoads(p, [
+    { attributes: { Roadway_Name: "CENTRE ST spur", Owning_Jurisdiction: "90-Public - Unclaimed" }, geometry: { paths: [near] } },
+    { attributes: { Roadway_Name: "S STATE ST", Route_Display_Value: "US11 ", Owning_Jurisdiction: "04-City or village", Owning_Muni_Name: "Springfield" }, geometry: { paths: [mid] } },
+  ], "South State Street");
+  assert.equal(roads[0].label, "South State Street (US Route 11)");
+  assert.equal(roads[0].matched, true);
+  assert.equal(roads[0].owner.kind, "city");
+  assert.equal(roads[1].label, "Centre St Spur");
+});
+
+test("a numbered route with no street name on record takes the address's street name", () => {
+  const p = { lat: 43.0, lon: -76.0 };
+  const line = [[-76.0003, 42.9990], [-76.0003, 43.0010]];
+  const roads = F.rankRoads(p, [{ attributes: { Route_Display_Value: "NY30 ", Owning_Jurisdiction: "01-NYSDOT", DOT_Region_Number: "2" }, geometry: { paths: [line] } }], "Main Street");
+  assert.equal(roads[0].label, "Main Street (NY Route 30)");
+  assert.equal(roads[0].owner.region, "2");
+  // ...but not when that route is far from the address
+  const farLine = [[-76.0030, 42.9990], [-76.0030, 43.0010]];
+  const r2 = F.rankRoads(p, [{ attributes: { Route_Display_Value: "NY30 ", Owning_Jurisdiction: "01-NYSDOT" }, geometry: { paths: [farLine] } }], "Main Street");
+  assert.equal(r2[0].label, "NY Route 30");
+  assert.ok(!r2[0].matched);
+});
+
+test("ramps and slip lanes are not offered; a route listed twice keeps its named entry; LA reads Ln", () => {
+  const p = { lat: 43.0, lon: -76.0 };
+  const line = [[-76.0003, 42.9990], [-76.0003, 43.0010]];
+  const roads = F.rankRoads(p, [
+    { attributes: { Roadway_Name: "SLIP RAMP TO BRIDGE", Roadway_Type: "Non-Mainline", Owning_Jurisdiction: "04-City or village" }, geometry: { paths: [line] } },
+    { attributes: { Roadway_Name: "I87 EXIT 9", Roadway_Type: "Ramp", Owning_Jurisdiction: "01-NYSDOT" }, geometry: { paths: [line] } },
+    { attributes: { Route_Display_Value: "NY50 ", Roadway_Type: "Route", Owning_Jurisdiction: "01-NYSDOT" }, geometry: { paths: [line] } },
+    { attributes: { Roadway_Name: "CHURCH AVE NY 50/NY 67", Route_Display_Value: "NY50 ", Roadway_Type: "Route", Owning_Jurisdiction: "01-NYSDOT" }, geometry: { paths: [line] } },
+    { attributes: { Roadway_Name: "SCHOOL LA", Roadway_Type: "Road", Owning_Jurisdiction: "03-Town" }, geometry: { paths: [[[-76.001, 42.999], [-76.001, 43.001]]] } },
+  ]);
+  assert.deepEqual([...roads.map((r) => r.label)], ["Church Ave (NY Route 50)", "School Ln"]);
+});
+
+test("street names compare the same whether abbreviated or spelled out", () => {
+  assert.equal(F.streetKey("South State Street"), F.streetKey("S STATE ST"));
+  assert.equal(F.streetKey("School Lane"), F.streetKey("SCHOOL LA"));
+  assert.notEqual(F.streetKey("East High Street"), F.streetKey("West High Street"));
+});
+
+test("a road record that leaves off the street type still matches; different types don't", () => {
+  assert.equal(F.sameStreet("East Washington Street", "EAST WASHINGTON"), true);
+  assert.equal(F.sameStreet("Washington Street", "WASHINGTON AVE"), false);
+  assert.equal(F.sameStreet("East Washington Street", "WEST WASHINGTON"), false);
+  assert.equal(F.sameStreet("Broadway", "BROADWAY"), true);
+  assert.equal(F.sameStreet("", "MAIN ST"), false);
+  const p = { lat: 43.0, lon: -76.0 };
+  const roads = F.rankRoads(p, [
+    { attributes: { Roadway_Name: "MONTGOMERY ST", Owning_Jurisdiction: "04-City or village" }, geometry: { paths: [[[-76.0002, 42.999], [-76.0002, 43.001]]] } },
+    { attributes: { Roadway_Name: "EAST WASHINGTON", Owning_Jurisdiction: "04-City or village" }, geometry: { paths: [[[-76.0007, 42.999], [-76.0007, 43.001]]] } },
+  ], "East Washington Street");
+  assert.equal(roads[0].label, "East Washington Street");
+  assert.equal(roads[1].label, "Montgomery St");
+});
+
 // --- place facts -----------------------------------------------------------------
+test("with no address record, town and county come from the road record", () => {
+  const t = F.placeFromRoad({ Located_Muni_Name: "Greenfield", Located_Muni_Type: "Town", County_Name: "Example" });
+  assert.equal(t.municipality, "Greenfield"); assert.equal(t.municipalityType, "Town"); assert.equal(t.county, "Example");
+  const v = F.placeFromRoad({ Located_Muni_Name: "Maple Falls", Located_Muni_Type: "Village", County_Name: "Example" });
+  assert.equal(v.village, "Maple Falls"); assert.equal(v.municipality, ""); // the town isn't in the road record: left blank, not guessed
+  const c = F.placeFromRoad({ Located_Muni_Name: "Manhattan", Located_Muni_Type: "City", County_Name: "New York" });
+  assert.equal(c.nyc, true); assert.equal(c.municipality, "New York City");
+});
+
 test("place facts: town, village, city, and New York City", () => {
   const town = F.placeFacts({ CityTownName: "Greenfield", CountyName: "Example", IncorporatedMunicipality: "Greenfield", MunicipalityType: "2" });
   assert.equal(town.municipality, "Greenfield"); assert.equal(town.municipalityType, "Town"); assert.equal(town.village, "");
@@ -72,6 +142,11 @@ test("franchise companies: wired only, legal names, Verizon always included, no 
     { providerName: "Acme Fiber", tech: "fiber" },
   ]);
   assert.deepEqual([...list], ["Charter Communications (Spectrum)", "Acme Fiber", "Verizon New York Inc."]);
+});
+
+test("Verizon isn't added where another phone company serves the address", () => {
+  const list = F.franchiseCompanies([{ providerName: "Frontier", tech: "dsl" }, { providerName: "Spectrum", tech: "cable" }]);
+  assert.deepEqual([...list], ["Frontier Communications", "Charter Communications (Spectrum)"]);
 });
 
 // --- letters ---------------------------------------------------------------------
@@ -107,7 +182,15 @@ test("village adds a village clerk request and points back to the town", () => {
   assert.ok(v);
   assert.match(v.to, /Village of Maple Falls/);
   assert.match(v.body, /held by the Town of Greenfield rather than the Village/);
+  assert.match(v.body, /before processing\. If any of these records/); // sentences don't run together
   assert.match(r.find((x) => x.id === "road").body, /including the Village of Maple Falls/);
+});
+
+test("a village's own street: the village letter claims it, the town letter doesn't", () => {
+  const r = F.buildRequests({ ...base, owner: { kind: "city" }, village: "Maple Falls" });
+  assert.deepEqual([...r.map((x) => x.id)], ["clerk", "village", "county", "dps"]);
+  assert.match(r.find((x) => x.id === "village").body, /maintained by the Village/);
+  assert.doesNotMatch(r.find((x) => x.id === "clerk").body, /maintained by the Town/);
 });
 
 test("county road: request goes to the county highway department", () => {

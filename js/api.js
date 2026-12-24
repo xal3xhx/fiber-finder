@@ -103,12 +103,14 @@
     return [line1 || pr.name, place, [stateCode(pr.state) || pr.state, pr.postcode].filter(Boolean).join(" ")].filter(Boolean).join(", ");
   }
 
-  async function geocodePhoton(q) {
+  const STATE_BBOX = { NY: "-79.77,40.49,-71.85,45.02" }; // west,south,east,north
+  async function geocodePhoton(q, only) {
     await pacePhoton();
-    const u = `${PHOTON}/api/?q=${encodeURIComponent(q)}&limit=8&lang=en`;
+    const u = `${PHOTON}/api/?q=${encodeURIComponent(q)}&limit=${only ? 15 : 8}&lang=en${STATE_BBOX[only] ? "&bbox=" + STATE_BBOX[only] : ""}`;
     const j = await getJSON("address lookup", u);
     return (j.features || [])
       .filter((f) => (f.properties.countrycode || "").toUpperCase() === "US")
+      .filter((f) => !only || stateCode(f.properties.state) === only) // the box is a rectangle, so neighbours leak in
       .map((f) => ({
         label: photonLabel(f.properties),
         lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
@@ -119,13 +121,14 @@
   /** Type-ahead: up to `max` US address guesses for a partly typed address.
    *  One try, no retries (the next keystroke supersedes it), abortable, memo-cached for the session. */
   const suggestMemo = new Map();
-  async function suggest(q, signal, max) {
+  async function suggest(q, signal, max, opts) {
     max = max || 5;
-    const key = q.trim().toLowerCase().replace(/\s+/g, " ");
+    const only = opts && opts.state ? String(opts.state).toUpperCase() : "";
+    const key = only + "|" + q.trim().toLowerCase().replace(/\s+/g, " ");
     if (suggestMemo.has(key)) return suggestMemo.get(key);
     await pacePhoton();
     if (signal && signal.aborted) throw new DOMException("aborted", "AbortError");
-    const res = await fetch(`${PHOTON}/api/?q=${encodeURIComponent(q)}&limit=15&lang=en`, { signal });
+    const res = await fetch(`${PHOTON}/api/?q=${encodeURIComponent(q)}&limit=15&lang=en${STATE_BBOX[only] ? "&bbox=" + STATE_BBOX[only] : ""}`, { signal });
     if (!res.ok) throw new NetError("address lookup", `HTTP ${res.status}`);
     const j = await res.json();
     const seen = new Set(), out = [];
@@ -133,6 +136,7 @@
       const pr = f.properties || {};
       if ((pr.countrycode || "").toUpperCase() !== "US") continue;
       if (!pr.housenumber && !pr.street && pr.type !== "street") continue; // skip cities, parks, shops without an address
+      if (only && stateCode(pr.state) !== only) continue; // the box is a rectangle, so neighbours leak in
       const label = photonLabel(pr);
       if (seen.has(label)) continue;
       seen.add(label);
@@ -169,9 +173,12 @@
     });
   }
 
-  async function geocode(q) {
+  /** opts.state ("NY"): look in that state first. An address clearly somewhere else still comes
+   *  back (from the Census geocoder) so the page can say so instead of "not found". */
+  async function geocode(q, opts) {
+    const only = opts && opts.state ? String(opts.state).toUpperCase() : "";
     let list = [], failures = 0;
-    try { list = await geocodePhoton(q); } catch (e) { failures++; }
+    try { list = await geocodePhoton(q, only); } catch (e) { failures++; }
     if (!list.some((c) => c.exact)) {
       try { list = (await geocodeCensus(q)).concat(list); } catch (e) { failures++; }
     }
@@ -399,32 +406,43 @@
 
   // ---------- records-request facts (NY only) ----------
   const NYSDOT_ROADS = "https://gisportalny.dot.ny.gov/hostingny/rest/services/Roadways/RoadwayData/FeatureServer/0";
-  /** The state's address record nearest p (town/city/village, county, street). null if none within 150 m. */
+  /** The state's address record nearest p (town/city/village, county, street), plus distM.
+   *  Searches outward (60 m, 150 m, 600 m): a small first ring keeps dense blocks under the row cap,
+   *  the wide last ring covers rural homes set far back. null when nothing is on record. */
   async function stateAddressPoint(p, bypass) {
-    return cached("stap:" + C.pointKey(p), async () => {
-      const j = await arcgisPost("state map", `${NY_STATE}/0/query`, {
-        ...geoParams(p, 150), where: "1=1", returnGeometry: "true", outSR: "4326", resultRecordCount: "60",
-        outFields: "AddressLabel,CompleteStreetName,CityTownName,CountyName,IncorporatedMunicipality,MunicipalityType,ZipName",
-      });
-      let best = null;
-      for (const f of j.features || []) {
-        const g = f.geometry || {};
-        const lat = n(g.y), lon = n(g.x);
-        if (lat == null || lon == null) continue;
-        const d = C.haversineM(p, { lat, lon });
-        if (!best || d < best.d) best = { d, a: f.attributes };
+    return cached("stap2:" + C.pointKey(p), async () => {
+      for (const r of [60, 150, 600]) {
+        const j = await arcgisPost("state map", `${NY_STATE}/0/query`, {
+          ...geoParams(p, r), where: "1=1", returnGeometry: "true", outSR: "4326", resultRecordCount: "200",
+          outFields: "AddressLabel,CompleteStreetName,CityTownName,CountyName,IncorporatedMunicipality,MunicipalityType,ZipName",
+        });
+        let best = null;
+        for (const f of j.features || []) {
+          const g = f.geometry || {};
+          const lat = n(g.y), lon = n(g.x);
+          if (lat == null || lon == null) continue;
+          const d = C.haversineM(p, { lat, lon });
+          if (!best || d < best.d) best = { d, a: f.attributes };
+        }
+        if (best) return { ...best.a, distM: Math.round(best.d) };
       }
-      return best ? best.a : null;
+      return null;
     }, bypass);
   }
-  /** NYSDOT road segments within 120 m of p (with geometry, for picking the closest road). */
+  /** NYSDOT road segments near p, with geometry for picking the closest road. Real roads only
+   *  (no ramps, slip lanes or paths). Searches outward (120 m, 400 m, 1500 m) and stops at the first hit. */
   async function roadsNear(p, bypass) {
-    return cached("road:" + C.pointKey(p), async () => {
-      const j = await arcgisPost("road data", `${NYSDOT_ROADS}/query`, {
-        ...geoParams(p, 120), where: "1=1", returnGeometry: "true", outSR: "4326", resultRecordCount: "40",
-        outFields: "Route_Display_Value,Roadway_Name,County_Road_Number,Located_Muni_Name,Located_Muni_Type,County_Name,Owning_Jurisdiction,Owning_Muni_Name,DOT_Region_Number",
-      });
-      return (j.features || []).map((f) => ({ attributes: f.attributes || {}, geometry: { paths: (f.geometry && f.geometry.paths) || [] } }));
+    return cached("road2:" + C.pointKey(p), async () => {
+      for (const r of [120, 400, 1500]) {
+        const j = await arcgisPost("road data", `${NYSDOT_ROADS}/query`, {
+          ...geoParams(p, r), where: "Roadway_Type IN ('Route','Road')", returnGeometry: "true", outSR: "4326", resultRecordCount: "200",
+          geometryPrecision: "5", returnZ: "false", returnM: "false",
+          outFields: "Route_Display_Value,Roadway_Name,Roadway_Type,County_Road_Number,Located_Muni_Name,Located_Muni_Type,County_Name,Owning_Jurisdiction,Owning_Muni_Name,DOT_Region_Number",
+        });
+        const out = (j.features || []).map((f) => ({ attributes: f.attributes || {}, geometry: { paths: (f.geometry && f.geometry.paths) || [] } }));
+        if (out.length) return out;
+      }
+      return [];
     }, bypass);
   }
 

@@ -3,7 +3,7 @@
   "use strict";
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-  /** opts: { input, list, live, onPick(candidate), hideOnPick: [elements] }. Returns { close() }. */
+  /** opts: { input, list, live, onPick(candidate), hideOnPick: [elements], suggest: { state }, emptyNote }. Returns { close(), cancel() }. */
   function attach(opts) {
     const API = FF.api;
     const qEl = opts.input, sugEl = opts.list, liveEl = opts.live;
@@ -57,9 +57,9 @@
         const seq = ++SUG.seq, ctl = new AbortController();
         SUG.ctl = ctl;
         try {
-          const list = await API.suggest(q, ctl.signal, 5);
+          const list = await API.suggest(q, ctl.signal, 5, opts.suggest);
           if (seq !== SUG.seq || qEl.value.trim() !== q || document.activeElement !== qEl) return;
-          show(list, q, list.length ? "" : "No matches yet; keep typing, or press Enter to search.");
+          show(list, q, list.length ? "" : (opts.emptyNote || "No matches yet; keep typing, or press Enter to search."));
         } catch (e) {
           if (e.name !== "AbortError" && seq === SUG.seq) close(); // suggestions are optional; Enter still works
         }

@@ -2,7 +2,7 @@
 (function (FF) {
   "use strict";
   const C = FF.core, API = FF.api;
-  const VERSION = "1.3.0";
+  const VERSION = "1.3.1";
   const PALETTE = ["#A78BFA", "#F472B6", "#4DD0E1", "#FFA726", "#34D399", "#F87171", "#FACC15", "#60A5FA", "#C084FC", "#FB923C"];
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
