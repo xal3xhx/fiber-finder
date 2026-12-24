@@ -2,7 +2,7 @@
 (function (FF) {
   "use strict";
   const C = FF.core, API = FF.api;
-  const VERSION = "1.1.0";
+  const VERSION = "1.2.0";
   const PALETTE = ["#A78BFA", "#F472B6", "#4DD0E1", "#FFA726", "#34D399", "#F87171", "#FACC15", "#60A5FA", "#C084FC", "#FB923C"];
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -10,6 +10,13 @@
   /** Write HTML only when it changed (keeps screen readers quiet and avoids layout churn). */
   const setHTML = (el, html) => { if (typeof el === "string") el = $(el); if (el._h !== html) { el.innerHTML = html; el._h = html; } };
   const num = (v) => esc(v == null ? "?" : v);
+  const plural = (n, word) => `${num(n)} ${word}${Number(n) === 1 ? "" : "s"}`;
+  /** 10000 → "10 Gbps", 1024 → "1,024 Mbps" */
+  const speedTxt = (down, up) => {
+    const f = (v) => (v >= 2000 && v % 1000 === 0 ? `${v / 1000} G` : Number(v).toLocaleString("en-US"));
+    const unit = down >= 2000 && down % 1000 === 0 && up >= 2000 && up % 1000 === 0 ? "bps" : " Mbps";
+    return unit === "bps" ? `${f(down)} / ${f(up)}bps` : `${f(down)} / ${f(up)} Mbps`;
+  };
 
   let run = null;       // current search state
   let runId = 0;        // guards against a stale search writing into a new one
@@ -147,6 +154,8 @@
       S: {}, ringStatus: {}, searchedMi: 0,
     };
     run.routerDown = false; run.enriching = false; run.fitted = -1;
+    run.biz = isNY ? { points: [], nearest: [], coveredMi: 0, err: null, enriched: new Map(), mode: "road" } : null;
+    run.speed = { status: "loading", data: null };
     for (const s of run.sources) run.S[s] = { at: null, atErr: null, points: [], nearest: [], mode: "road", ringErr: {}, coveredMi: 0, enriched: new Map() };
     location.hash = "a=" + encodeURIComponent(loc.label) + "&ll=" + loc.lat.toFixed(6) + "," + loc.lon.toFixed(6) + (loc.state ? "&st=" + loc.state : "");
     $("intro").hidden = true;
@@ -162,6 +171,7 @@
     run.ringStatus[plan[0]] = "run";
     render();
     loadAtAddress(id);
+    loadSpeeds(id);
     scanRings(id, plan);
   }
   const alive = (id) => run && run.id === id;
@@ -187,6 +197,7 @@
       if (!alive(id)) return;
       run.ringStatus[mi] = "run"; renderRings();
       let okCount = 0;
+      const bizTask = run.biz ? scanBusiness(id, mi) : null; // runs alongside; never affects ring status
       await Promise.all(run.sources.map(async (src) => {
         const S = run.S[src];
         try {
@@ -205,6 +216,8 @@
         } catch (e) { if (alive(id)) S.ringErr[mi] = e; }
       }));
       if (!alive(id)) return;
+      if (bizTask) await bizTask;
+      if (!alive(id)) return;
       run.ringStatus[mi] = okCount === run.sources.length ? "done" : "fail";
       run.searchedMi = Math.max(run.searchedMi, mi);
       render();
@@ -216,6 +229,37 @@
     }
   }
 
+  /** Business-only fiber (NY state map, enterprise layer). Shown separately: usually sold only as business service. */
+  async function scanBusiness(id, mi) {
+    const B = run.biz;
+    try {
+      const r = await API.stateFiberRing(run.loc, B.coveredMi * C.M_PER_MI, mi * C.M_PER_MI, run.bypass, "business");
+      if (!alive(id)) return;
+      C.mergePoints(B.points, r.points.map((p) => ({ ...p, providerKey: "biz:" + DIR.companyKey(p.name), providerName: DIR.displayName(p.name, "fiber") })), pointId);
+      const res = await C.computeNearest(run.loc, B.points, run.routed, API.routeTable, { routerDown: run.routerDown });
+      if (!alive(id)) return;
+      if (res.mode === "straight") run.routerDown = true;
+      B.nearest = res.results; B.mode = res.mode; B.coveredMi = mi; B.err = null;
+    } catch (e) { if (alive(id)) B.err = e; }
+  }
+
+  async function loadSpeeds(id) {
+    try {
+      const d = await API.speedTiles(run.loc, 2 * C.M_PER_MI, run.bypass);
+      if (!alive(id)) return;
+      run.speed = { status: "ok", data: d, sum: C.summarizeSpeeds(run.loc, d.tiles) };
+    } catch (e) { if (alive(id)) run.speed = { status: "err", data: null }; }
+    if (alive(id)) render();
+  }
+
+  /** Street name for a point: the state's own address records in NY (exact), OpenStreetMap elsewhere. */
+  async function labelFor(p, bypass) {
+    if (run.isNY) {
+      try { const s = await API.stateAddressLabel(p, bypass); if (s) return s; } catch (e) { /* fall back to OSM */ }
+    }
+    return API.reverseLabel(p, bypass);
+  }
+
   /** Street labels and route summaries for the nearest points. One enrich loop per run. */
   async function enrich(id) {
     if (!alive(id) || run.enriching) { if (alive(id)) run.enrichAgain = true; return; }
@@ -224,13 +268,15 @@
     try {
       do {
         r0.enrichAgain = false;
-        for (const src of r0.sources) {
-          const S = r0.S[src];
+        const groups = r0.sources.map((src) => r0.S[src]).concat(r0.biz ? [r0.biz] : []);
+        for (const S of groups) {
           for (const n of S.nearest.slice(0, 20)) {
             const k = C.pointKey(n.point);
             if (S.enriched.has(k)) continue;
             let label = null, route = null;
-            try { label = await API.reverseLabel(n.point, r0.bypass); } catch (e) { label = ""; }
+            // FCC points are area centres: an exact-looking state address would overstate them
+            const fccArea = S === r0.S.fcc;
+            try { label = fccArea ? await API.reverseLabel(n.point, r0.bypass) : await labelFor(n.point, r0.bypass); } catch (e) { label = ""; }
             if (!alive(id)) return;
             if (S.mode === "road" && !r0.routerDown) {
               try { route = await API.routeSummary(loc, n.point, r0.bypass); } catch (e) { route = ""; }
@@ -337,6 +383,8 @@
     renderAnswer(src);
     renderNearest(src);
     renderAt(src);
+    renderBusiness();
+    renderSpeeds();
     renderDisagree();
     renderMap(src);
   }
@@ -431,6 +479,46 @@
           `<td data-l="Route" class="small"><div>${esc(S.mode !== "road" ? "not available (straight-line mode)" : r.placeLabel == null ? "Working it out…" : r.route || "Route not available")}</div></td>` +
           `<td data-l="Price" class="r price">${priceCell(r.price, r.entry)}</td></tr>`;
       }).join("") + `</tbody></table>` + (rows.some((r) => (r.placeLabel || "").startsWith("~")) ? `<p class="small">Street addresses marked ~ are approximate (within a house or two).</p>` : ""));
+  }
+
+  function renderBusiness() {
+    const card = $("bizCard");
+    if (!run.biz) { card.hidden = true; return; }
+    card.hidden = false;
+    const B = run.biz;
+    const busy = Object.values(run.ringStatus).includes("run");
+    if (!B.nearest.length) {
+      setHTML("biz", `<p class="empty">${busy ? "Searching…" : B.err ? "Couldn't load business fiber data. Try “Refresh data”." : `No business-only fiber within ${B.coveredMi} miles.`}</p>`);
+      return;
+    }
+    setHTML("biz", `<table class="stack"><thead><tr><th>Company</th><th>${B.mode === "road" ? "By road" : "Straight line"}</th><th>Nearest business fiber</th><th class="r">Speed</th></tr></thead><tbody>` +
+      B.nearest.slice(0, 8).map((r) => {
+        const en = B.enriched.get(C.pointKey(r.point)) || {};
+        const e = DIR.match(r.providerName, "fiber") || DIR.match(r.point.name, "fiber");
+        const place = en.label == null ? "Looking up street…" : esc(en.label || `${r.point.lat.toFixed(4)}, ${r.point.lon.toFixed(4)}`);
+        return `<tr><td><div class="prov">${esc(r.providerName)}</div>${e && e.phone ? `<div class="small">${esc(e.phone)}</div>` : ""}</td>` +
+          `<td data-l="Distance" class="miles"><div>${C.fmtMi(r.roadMi ?? r.straightMi)}</div></td>` +
+          `<td data-l="Nearest"><div>${place}</div></td>` +
+          `<td data-l="Speed" class="r"><div>${r.down ? esc(speedTxt(r.down, r.up)) : ""}</div></td></tr>`;
+      }).join("") + `</tbody></table>`);
+  }
+
+  function renderSpeeds() {
+    const sp = run.speed;
+    if (sp.status === "loading") { setHTML("speeds", `<p class="empty">Loading speed tests…</p>`); return; }
+    if (sp.status === "err" || !sp.sum) { setHTML("speeds", `<p class="empty">Couldn't load speed-test data right now.</p>`); return; }
+    const { sum, data } = sp;
+    const q = data.latest ? `Q${data.latest.quarter} ${data.latest.year}` : "";
+    setHTML("speedHint", `Real speed tests people ran nearby (Ookla Speedtest open data${q ? `, newest data ${esc(q)}` : ""}). Each area is about a third of a mile across. Uploads close to the download speed almost always mean fiber.`);
+    if (!sum.tiles.length) { setHTML("speeds", `<p class="empty">No speed tests within 2 miles in the past year.</p>`); return; }
+    const near = sum.fiber.slice(0, 6);
+    const lead = near.length
+      ? `<p><b>Fiber-like speeds measured <em class="hl">${C.fmtMi(near[0].straightMi)}</em> away</b> in a straight line (upload ${Math.round(near[0].up)} Mbps). ${near.length > 1 ? `${sum.fiber.length} nearby areas show fiber-like uploads.` : ""}</p>`
+      : `<p><b>No fiber-like speeds measured within 2 miles</b> in the past year. Uploads here top out around ${Math.round(sum.tiles.reduce((m, t) => Math.max(m, t.up), 0))} Mbps.</p>`;
+    const rows = (near.length ? near : sum.tiles.slice(0, 4)).map((t) =>
+      `<tr><td data-l="Distance" class="miles"><div>${C.fmtMi(t.straightMi)}</div></td><td data-l="Down / up" class="r"><div>${Math.round(t.down)} / ${Math.round(t.up)} Mbps</div></td><td data-l="Tests" class="r"><div>${plural(t.tests, "test")}, ${plural(t.devices, "device")}${t.tests < 3 ? ` <span class="small">(small sample)</span>` : ""}</div></td><td data-l="When"><div>Q${num(t.quarter)} ${num(t.year)}</div></td></tr>`).join("");
+    setHTML("speeds", lead + `<table class="stack"><thead><tr><th>Straight line</th><th class="r">Avg down / up</th><th class="r">Tests</th><th>When</th></tr></thead><tbody>${rows}</tbody></table>` +
+      `<p class="small">Speed tests don't name the company. They show where fiber customers really are, which can be newer than either map.</p>`);
   }
 
   function renderAt(src) {

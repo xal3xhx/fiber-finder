@@ -163,3 +163,5 @@ footer{color:var(--muted);font-size:.8rem;border-top:1px solid var(--border);pad
   .map{height:280px}
   .actions .btn{flex:1 1 100%}
 }
+
+em.hl{font-style:normal;color:var(--accent)}

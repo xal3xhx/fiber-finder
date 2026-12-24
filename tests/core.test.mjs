@@ -273,3 +273,25 @@ test("router already known down: no routing calls at all", async () => {
   assert.deepEqual(calls, []);
   assert.ok(results.every((r) => r.roadMi === null));
 });
+
+// --- speed tests ---------------------------------------------------------------
+test("fiber-like speed tiles: big, near-symmetric upload only", () => {
+  assert.ok(C.fiberLike({ down: 711, up: 708 }));
+  assert.ok(C.fiberLike({ down: 388, up: 296 }));
+  assert.ok(!C.fiberLike({ down: 900, up: 38 }));   // cable
+  assert.ok(!C.fiberLike({ down: 19, up: 22 }));    // slow but symmetric (DSL/wireless noise)
+  assert.ok(!C.fiberLike({ down: 600, up: 200 }));  // under half of download
+});
+
+test("speed summary sorts by distance and counts tiles within a mile", () => {
+  const s = C.summarizeSpeeds(HOME, [
+    { ...off(0, 3), down: 700, up: 700 },
+    { ...off(0, 0.5), down: 300, up: 20 },
+    { ...off(0, 0.8), down: 900, up: 40 },
+  ]);
+  assert.equal(s.tiles[0].up, 20);
+  assert.equal(s.nearCount, 2);
+  assert.equal(s.maxUpNear, 40);
+  assert.equal(s.fiber.length, 1);
+  assert.ok(Math.abs(s.fiber[0].straightMi - 3) < 0.05);
+});

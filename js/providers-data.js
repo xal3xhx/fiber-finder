@@ -525,6 +525,40 @@ globalThis.FF.providersData = {
     "Massivemesh Networks"
    ],
    "plans": []
+  },
+  {
+   "id": "firstlight",
+   "company": "firstlight",
+   "company_name": "FirstLight Fiber",
+   "name": "FirstLight Fiber",
+   "aliases": [
+    "First Light Fiber",
+    "FirstLight",
+    "First Light"
+   ],
+   "techs": [
+    "fiber"
+   ],
+   "phone": "800-461-4863",
+   "website": "https://www.firstlight.net/",
+   "plans": []
+  },
+  {
+   "id": "crown-castle",
+   "company": "crown-castle",
+   "company_name": "Crown Castle Fiber",
+   "name": "Crown Castle Fiber",
+   "aliases": [
+    "Crown Castle-Lightower-Fibertech",
+    "Crown Castle",
+    "Lightower",
+    "Fibertech"
+   ],
+   "techs": [
+    "fiber"
+   ],
+   "website": "https://www.crowncastle.com/",
+   "plans": []
   }
  ]
 };

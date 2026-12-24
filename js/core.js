@@ -97,6 +97,21 @@
     return { entries, match, companyKey, displayName, priceFrom, get: (id) => entries.find((e) => e.id === id) || null };
   }
 
+  // ---------- speed tests ----------
+  /** A tile "looks like fiber" when people there measure a big, near-symmetric upload:
+   *  cable and wireless uploads are usually 5-20% of download. */
+  function fiberLike(t) {
+    return t.up != null && t.down != null && t.up >= 100 && t.up >= 0.5 * t.down;
+  }
+  /** Summarize speed tiles around origin: nearest fiber-like tiles + overall upload picture. */
+  function summarizeSpeeds(origin, tiles) {
+    const withD = tiles.map((t) => ({ ...t, straightMi: toMi(haversineM(origin, t)) })).sort((a, b) => a.straightMi - b.straightMi);
+    const fiber = withD.filter(fiberLike);
+    const near = withD.filter((t) => t.straightMi <= 1);
+    const maxUpNear = near.reduce((m, t) => Math.max(m, t.up), 0);
+    return { tiles: withD, fiber, nearCount: near.length, maxUpNear };
+  }
+
   // ---------- search rings ----------
   const RINGS = [1, 2, 5], FAR_RING = 10;
   /** Rings still to scan. Default search stops at 5 mi; "Search farther" adds 10 mi. */
@@ -274,5 +289,5 @@
     return L.join("\n");
   }
 
-  FF.core = { RINGS, FAR_RING, ringPlan, ringInner, mergePoints, M_PER_MI, haversineM, toMi, fmtMi, pointKey, TECH_LABEL, TECH_RANK, techFromState, techFromFcc, normName, makeDirectory, money, computeNearest, mayHaveCloser, findDisagreements, summarizeRoute, abbrev, priceText, toMarkdown };
+  FF.core = { fiberLike, summarizeSpeeds, RINGS, FAR_RING, ringPlan, ringInner, mergePoints, M_PER_MI, haversineM, toMi, fmtMi, pointKey, TECH_LABEL, TECH_RANK, techFromState, techFromFcc, normName, makeDirectory, money, computeNearest, mayHaveCloser, findDisagreements, summarizeRoute, abbrev, priceText, toMarkdown };
 })(globalThis.FF = globalThis.FF || {});

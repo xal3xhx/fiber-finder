@@ -10,6 +10,8 @@
   const PHOTON = "https://photon.komoot.io";
   const CENSUS = "https://geocoding.geo.census.gov/geocoder/locations/onelineaddress";
   const OSRM = "https://router.project-osrm.org";
+  // Ookla Speedtest open data (fixed broadband, ~600 m tiles, quarterly) via Esri Living Atlas
+  const OOKLA = "https://services.arcgis.com/jIL9msH9OI208GCb/arcgis/rest/services/Speedtest_by_Ookla_Global_Fixed_and_Mobile_Network_Performance_Map_Tiles/FeatureServer/0";
 
   // ---------- small utilities ----------
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -234,6 +236,30 @@
     ...(radiusM ? { distance: String(Math.round(radiusM)), units: "esriSRUnit_Meter" } : {}),
   });
 
+  /** The state's official address nearest a point (NY address points, layer 0).
+   *  "163 Third St, Waterford" (exact building) or "~163 Third St, Waterford" (nearest address
+   *  within 150 m). "" when there's none. Throws when the service fails. */
+  async function stateAddressLabel(p, bypass) {
+    return cached("stl:" + C.pointKey(p), async () => {
+      const j = await arcgisPost("state map", `${NY_STATE}/0/query`, {
+        ...geoParams(p, 150), where: "1=1", outFields: "AddressLabel,CityTownName", returnGeometry: "true", outSR: "4326", resultRecordCount: "60",
+      });
+      let best = null;
+      for (const f of j.features || []) {
+        const g = f.geometry || {};
+        const lat = n(g.y), lon = n(g.x);
+        if (lat == null || lon == null) continue;
+        const d = C.haversineM(p, { lat, lon });
+        if (!best || d < best.d) best = { d, a: f.attributes };
+      }
+      if (!best) return "";
+      const street = String(best.a.AddressLabel || "").trim().replace(/\s+/g, " ");
+      const town = String(best.a.CityTownName || "").trim();
+      if (!street) return "";
+      return `${best.d > 40 ? "~" : ""}${street}${town ? ", " + town : ""}`;
+    }, bypass);
+  }
+
   /** Providers at the exact address (the service polygon the point falls in). */
   async function stateAtAddress(p, dir, bypass) {
     return cached("st:addr:" + C.pointKey(p), async () => {
@@ -254,31 +280,34 @@
 
   /** Fiber points in the ring innerM < d <= outerM around p. The result depends only on
    *  (p, innerM, outerM), so it is safe to cache. Each point carries its polygon id (oid). */
-  async function stateFiberRing(p, innerM, outerM, bypass) {
-    const key = `st2:ring:${C.pointKey(p)}:${Math.round(innerM)}:${Math.round(outerM)}`;
+  // Residential = layer 1 (providers via relationship 0); business/enterprise = layer 2 (relationship 1).
+  const STATE_LAYERS = { home: { layer: 1, rel: "0", tag: "s" }, business: { layer: 2, rel: "1", tag: "b" } };
+  async function stateFiberRing(p, innerM, outerM, bypass, kind) {
+    const L = STATE_LAYERS[kind || "home"];
+    const key = `st2:${kind === "business" ? "biz" : "ring"}:${C.pointKey(p)}:${Math.round(innerM)}:${Math.round(outerM)}`;
     return cached(key, async () => {
-      const idsIn = async (r) => (await arcgisPost("state map", `${NY_STATE}/1/query`, { ...geoParams(p, r), where: "1=1", returnIdsOnly: "true" })).objectIds || [];
+      const idsIn = async (r) => (await arcgisPost("state map", `${NY_STATE}/${L.layer}/query`, { ...geoParams(p, r), where: "1=1", returnIdsOnly: "true" })).objectIds || [];
       const inner = innerM > 0 ? new Set(await idsIn(innerM)) : new Set();
       const all = (await idsIn(outerM)).filter((id) => !inner.has(id));
       const fiberOids = new Map();
       const CH = 500;
       for (let i = 0; i < all.length; i += CH) {
-        const rel = await arcgisPost("state map", `${NY_STATE}/1/queryRelatedRecords`, {
-          objectIds: all.slice(i, i + CH).join(","), relationshipId: "0", definitionExpression: "Tech='FIBER'", outFields: "Provider,Download,Upload",
+        const rel = await arcgisPost("state map", `${NY_STATE}/${L.layer}/queryRelatedRecords`, {
+          objectIds: all.slice(i, i + CH).join(","), relationshipId: L.rel, definitionExpression: "Tech='FIBER'", outFields: "Provider,Download,Upload",
         });
         for (const g of rel.relatedRecordGroups || []) fiberOids.set(g.objectId, g.relatedRecords.map((r) => r.attributes));
       }
       const oids = [...fiberOids.keys()];
       const out = [];
       for (let i = 0; i < oids.length; i += 1000) {
-        const cen = await arcgisPost("state map", `${NY_STATE}/1/query`, {
+        const cen = await arcgisPost("state map", `${NY_STATE}/${L.layer}/query`, {
           objectIds: oids.slice(i, i + 1000).join(","), outFields: "OBJECTID", returnCentroid: "true", returnGeometry: "false", outSR: "4326",
         });
         for (const f of cen.features || []) {
           const lat = f.centroid && n(f.centroid.y), lon = f.centroid && n(f.centroid.x);
           if (lat == null || lon == null) continue;
           for (const at of fiberOids.get(f.attributes.OBJECTID) || []) {
-            out.push({ id: `s${f.attributes.OBJECTID}`, name: String(at.Provider || ""), lat, lon, down: n(at.Download), up: n(at.Upload) });
+            out.push({ id: `${L.tag}${f.attributes.OBJECTID}`, name: String(at.Provider || ""), lat, lon, down: n(at.Download), up: n(at.Upload), business: kind === "business" });
           }
         }
       }
@@ -368,5 +397,34 @@
     }, bypass);
   }
 
-  FF.api = { cache, geocode, suggest, reverseLabel, routeTable, routeSummary, stateAtAddress, stateFiberRing, stateMetaLoad, fccAtAddress, fccFiberRing, fccResolve, fccVintage, NetError };
+  // ---------- Ookla Speedtest tiles ----------
+  /** Speed-test tiles within radiusM, newest quarter per tile, from the last ~12 months of data.
+   *  { latest: {year, quarter} | null, tiles: [{ lat, lon, down, up, tests, devices, year, quarter }] } */
+  async function speedTiles(p, radiusM, bypass) {
+    return cached(`ok1:${C.pointKey(p)}:${Math.round(radiusM)}`, async () => {
+      const yr = new Date().getFullYear();
+      const j = await arcgisPost("speed tests", `${OOKLA}/query`, {
+        ...geoParams(p, radiusM), where: `CalYear>=${yr - 1}`, outFields: "QuadKey,CalYear,CalQuarter,AvgDown,AvgUp,Tests,Devices",
+        returnCentroid: "true", returnGeometry: "false", outSR: "4326", resultRecordCount: "2000",
+      });
+      const byTile = new Map();
+      let latest = null;
+      for (const f of j.features || []) {
+        const at = f.attributes || {}, c = f.centroid || {};
+        const t = { lat: n(c.y), lon: n(c.x), down: n(at.AvgDown), up: n(at.AvgUp), tests: n(at.Tests) || 0, devices: n(at.Devices) || 0, year: n(at.CalYear), quarter: n(at.CalQuarter) };
+        if (t.lat == null || t.lon == null || t.down == null || t.up == null || !t.year) continue;
+        const stamp = t.year * 10 + (t.quarter || 0);
+        if (!latest || stamp > latest.year * 10 + latest.quarter) latest = { year: t.year, quarter: t.quarter };
+        const k = String(at.QuadKey || `${t.lat},${t.lon}`);
+        const cur = byTile.get(k);
+        if (!cur || stamp > cur.year * 10 + cur.quarter) byTile.set(k, t);
+      }
+      // keep only the most recent ~12 months relative to the newest quarter published
+      const minStamp = latest ? (latest.year - 1) * 10 + latest.quarter : 0;
+      const tiles = [...byTile.values()].filter((t) => t.year * 10 + t.quarter > minStamp);
+      return { latest, tiles };
+    }, bypass);
+  }
+
+  FF.api = { cache, stateAddressLabel, speedTiles, geocode, suggest, reverseLabel, routeTable, routeSummary, stateAtAddress, stateFiberRing, stateMetaLoad, fccAtAddress, fccFiberRing, fccResolve, fccVintage, NetError };
 })(globalThis.FF = globalThis.FF || {});

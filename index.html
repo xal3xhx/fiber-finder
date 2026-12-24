@@ -92,6 +92,18 @@
     <section class="disagree" id="disagree" hidden></section>
     </div>
 
+    <section class="card" id="speedCard">
+      <h2>Real speeds measured nearby</h2>
+      <p class="hint" id="speedHint">Real speed tests people ran nearby (Ookla Speedtest open data).</p>
+      <div id="speeds"></div>
+    </section>
+
+    <section class="card" id="bizCard" hidden>
+      <h2>Business-only fiber nearby</h2>
+      <p class="hint">From the state map's business list. These companies usually sell only to businesses, often at business prices, but their lines show where fiber already runs. If you work from home or have a business, it can be worth asking for a quote.</p>
+      <div id="biz"></div>
+    </section>
+
     <div class="actions">
       <button class="btn" id="copy" type="button">Copy results (for notes)</button>
       <button class="btn ghost" id="share" type="button">Share link</button>
@@ -106,6 +118,8 @@
     <ul>
       <li><b>New York State map:</b> the NY Department of Public Service publishes which companies serve each address. It's checked address by address, so it's usually the most accurate.</li>
       <li><b>FCC national map:</b> covers the whole US but groups homes into small areas. If a company serves even one home in an area with fiber, the FCC map can make the whole area look like it has fiber. We show how many homes in the area each company actually reports.</li>
+      <li><b>Street names</b> in New York come from the state's own address records, so they match what the companies see. Elsewhere they come from OpenStreetMap and are marked “~” (approximate).</li>
+      <li><b>Speed tests</b> come from Ookla's public Speedtest data: average speeds people measured in each small area over the past year. They don't say which company, but uploads close to the download speed almost always mean fiber.</li>
       <li><b>Distances</b> are driving distances along public roads to the nearest home a company says it serves with fiber. If the road service isn't answering, we show straight-line distance and say so.</li>
       <li><b>Prices</b> come from each company's own website, mostly its official "broadband facts" price label. The big number is the regular monthly rate, unless it's marked “discounted price”: some companies only publish an Auto Pay or intro price. Prices change, so always confirm with the company.</li>
       <li><b>Privacy:</b> this page has no server of its own. Your address goes only to the public map services listed below, straight from your browser. Recent results are saved on your device for a week so repeat visits are fast; “Refresh data” fetches everything again.</li>
@@ -116,6 +130,7 @@
     Data: <span class="ny-only"><a href="https://mapmybroadband.dps.ny.gov/" target="_blank" rel="noopener">New York State broadband map</a> · </span>
     <a href="https://www.fcc.gov/BroadbandData" target="_blank" rel="noopener">FCC Broadband Data Collection</a> via Esri Living Atlas ·
     Addresses: <a href="https://photon.komoot.io/" target="_blank" rel="noopener">Photon</a> / US Census ·
+    Speed tests: <a href="https://www.ookla.com/ookla-for-good/open-data" target="_blank" rel="noopener">Ookla open data</a> via Esri Living Atlas ·
     Road distance: <a href="https://project-osrm.org/" target="_blank" rel="noopener">OSRM</a> ·
     Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors.
     Not affiliated with any internet provider or government agency.
