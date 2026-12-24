@@ -397,6 +397,37 @@
     }, bypass);
   }
 
+  // ---------- records-request facts (NY only) ----------
+  const NYSDOT_ROADS = "https://gisportalny.dot.ny.gov/hostingny/rest/services/Roadways/RoadwayData/FeatureServer/0";
+  /** The state's address record nearest p (town/city/village, county, street). null if none within 150 m. */
+  async function stateAddressPoint(p, bypass) {
+    return cached("stap:" + C.pointKey(p), async () => {
+      const j = await arcgisPost("state map", `${NY_STATE}/0/query`, {
+        ...geoParams(p, 150), where: "1=1", returnGeometry: "true", outSR: "4326", resultRecordCount: "60",
+        outFields: "AddressLabel,CompleteStreetName,CityTownName,CountyName,IncorporatedMunicipality,MunicipalityType,ZipName",
+      });
+      let best = null;
+      for (const f of j.features || []) {
+        const g = f.geometry || {};
+        const lat = n(g.y), lon = n(g.x);
+        if (lat == null || lon == null) continue;
+        const d = C.haversineM(p, { lat, lon });
+        if (!best || d < best.d) best = { d, a: f.attributes };
+      }
+      return best ? best.a : null;
+    }, bypass);
+  }
+  /** NYSDOT road segments within 120 m of p (with geometry, for picking the closest road). */
+  async function roadsNear(p, bypass) {
+    return cached("road:" + C.pointKey(p), async () => {
+      const j = await arcgisPost("road data", `${NYSDOT_ROADS}/query`, {
+        ...geoParams(p, 120), where: "1=1", returnGeometry: "true", outSR: "4326", resultRecordCount: "40",
+        outFields: "Route_Display_Value,Roadway_Name,County_Road_Number,Located_Muni_Name,Located_Muni_Type,County_Name,Owning_Jurisdiction,Owning_Muni_Name,DOT_Region_Number",
+      });
+      return (j.features || []).map((f) => ({ attributes: f.attributes || {}, geometry: { paths: (f.geometry && f.geometry.paths) || [] } }));
+    }, bypass);
+  }
+
   // ---------- Ookla Speedtest tiles ----------
   /** Speed-test tiles within radiusM, newest quarter per tile, from the last ~12 months of data.
    *  { latest: {year, quarter} | null, tiles: [{ lat, lon, down, up, tests, devices, year, quarter }] } */
@@ -426,5 +457,5 @@
     }, bypass);
   }
 
-  FF.api = { cache, stateAddressLabel, speedTiles, geocode, suggest, reverseLabel, routeTable, routeSummary, stateAtAddress, stateFiberRing, stateMetaLoad, fccAtAddress, fccFiberRing, fccResolve, fccVintage, NetError };
+  FF.api = { cache, stateAddressLabel, stateAddressPoint, roadsNear, speedTiles, geocode, suggest, reverseLabel, routeTable, routeSummary, stateAtAddress, stateFiberRing, stateMetaLoad, fccAtAddress, fccFiberRing, fccResolve, fccVintage, NetError };
 })(globalThis.FF = globalThis.FF || {});

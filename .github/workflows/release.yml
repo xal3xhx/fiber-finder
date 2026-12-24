@@ -21,7 +21,7 @@ jobs:
         run: |
           NAME=fiber-finder-${GITHUB_REF_NAME}
           mkdir -p "dist/$NAME"
-          cp -r index.html style.css providers.json LICENSE README.md js vendor "dist/$NAME/"
+          cp -r index.html records.html style.css providers.json LICENSE README.md js vendor "dist/$NAME/"
           (cd dist && zip -qr "$NAME.zip" "$NAME")
           echo "ZIP=dist/$NAME.zip" >> "$GITHUB_ENV"
       - name: Publish release

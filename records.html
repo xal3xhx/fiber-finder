@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Request the records – Fiber Finder (New York)</title>
+<meta name="description" content="Ready-to-send New York public-records (FOIL) requests that show who built fiber and cable along your road, who owns it, and what the franchise requires.">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0D0D1A" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#F7F5FC" media="(prefers-color-scheme: light)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237C3AED' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M2 12c3-6 7-6 10 0s7 6 10 0'/%3E%3Ccircle cx='12' cy='12' r='2.2' fill='%237C3AED'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <a class="brand" href="index.html">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 12c3-6 7-6 10 0s7 6 10 0"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></svg>
+      Fiber Finder
+    </a>
+    <nav class="topnav" aria-label="Pages"><a href="index.html">Check an address</a><a href="records.html" aria-current="page">Request the records (NY)</a></nav>
+    <h1>Find out where fiber really runs: request the records</h1>
+    <p class="sub">Internet companies don't publish maps of their cables. But to run fiber along a road they need <b>permits</b> and <b>franchise agreements</b> from government, and in New York those are public records. Enter your address and we'll write the requests for you, addressed to the right offices.</p>
+    <form id="search" class="search" autocomplete="off">
+      <label class="sr" for="q">Your New York address</label>
+      <div class="qwrap">
+        <input id="q" name="q" type="search" placeholder="Start typing your New York address…" required
+          role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sugg" aria-describedby="suggHelp">
+        <ul id="sugg" class="sugg" role="listbox" aria-label="Address suggestions" hidden></ul>
+      </div>
+      <button class="btn" type="submit">Look up my address</button>
+      <span id="suggHelp" class="sr">Suggestions appear as you type. Use the up and down arrows to choose one, then Enter.</span>
+      <span id="suggLive" class="sr" aria-live="polite"></span>
+    </form>
+    <p class="small" id="skip"><a href="#" id="manual">Or skip the lookup and fill everything in by hand</a></p>
+    <div id="choices" class="choices" hidden aria-live="polite"></div>
+    <div id="status" class="picked" aria-live="polite" hidden></div>
+  </div>
+</header>
+
+<main class="wrap" id="main">
+  <section class="card" id="how">
+    <h2>How this works</h2>
+    <ol class="steps">
+      <li><b>We look up the facts</b> from New York's own data: who owns your road (state, county, or town), which town, village and county you're in, and which wired internet companies serve your address.</li>
+      <li><b>You check them and add your contact details.</b> Nothing you type here leaves your browser: no account, no server.</li>
+      <li><b>Copy each request</b> into an email or the agency's online form, or download them all as one text file. By law each office must respond within <b>5 business days</b>, at least to acknowledge your request.</li>
+    </ol>
+  </section>
+
+  <section id="builder" hidden>
+    <section class="card">
+      <h2>1. Check the facts</h2>
+      <p class="hint" id="factsHint">Filled in from state data. Fix anything that's wrong; the letters update as you type.</p>
+      <div class="formgrid">
+        <label>Road the fiber would run along
+          <select id="f_road_pick"></select>
+          <input id="f_road" type="text" placeholder="e.g. Main Street (NY Route 5)" aria-label="Road name as it will appear in the letters">
+          <span class="small">Pick a road above, or type it here exactly as it should appear in the letters.</span>
+        </label>
+        <label>Who owns that road
+          <select id="f_owner">
+            <option value="state">New York State (NYSDOT)</option>
+            <option value="county">The county</option>
+            <option value="town">The town</option>
+            <option value="city">The city or village</option>
+            <option value="thruway">NYS Thruway Authority</option>
+            <option value="other">Not sure</option>
+          </select>
+          <span class="small" id="ownerNote"></span>
+        </label>
+        <label>Town or city <span class="small">(where the property is, which can differ from your mailing address)</span>
+          <input id="f_muni" type="text" placeholder="e.g. Greenfield">
+        </label>
+        <label>It's a
+          <select id="f_munitype"><option>Town</option><option>City</option></select>
+        </label>
+        <label>Village <span class="small">(only if you live inside one)</span>
+          <input id="f_village" type="text" placeholder="leave blank if none">
+        </label>
+        <label>County
+          <input id="f_county" type="text" placeholder="e.g. Onondaga">
+        </label>
+        <label class="wide">Stretch of road <span class="small">(optional: makes permit searches exact)</span>
+          <input id="f_between" type="text" placeholder="e.g. Elm St and the town line">
+        </label>
+        <label class="wide">Internet companies <span class="small">(wired companies that serve your area, one per line; we add Verizon because it shares most poles)</span>
+          <textarea id="f_companies" rows="3"></textarea>
+        </label>
+        <label>Records since
+          <input id="f_since" type="text">
+        </label>
+        <label><input id="f_nyc" type="checkbox"> I'm in New York City (the five boroughs)</label>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2. Your contact details</h2>
+      <p class="hint">Agencies need these to send you the records. They stay in this browser tab only and aren't saved anywhere.</p>
+      <div class="formgrid">
+        <label>Your name <input id="f_name" type="text" autocomplete="name"></label>
+        <label>Email <input id="f_email" type="email" autocomplete="email"></label>
+        <label>Phone <input id="f_phone" type="tel" autocomplete="tel"></label>
+        <label class="wide">Mailing address <input id="f_mail" type="text" autocomplete="street-address"></label>
+      </div>
+      <p class="small" id="blanks"></p>
+    </section>
+
+    <section class="card">
+      <h2>3. Send the requests</h2>
+      <p class="hint">Send each one separately; each office has its own deadline. Write down the reference number each one gives you.</p>
+      <div id="letters"></div>
+      <div class="actions">
+        <button class="btn" id="dlAll" type="button">Download all as a text file</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>What to expect</h2>
+      <ul>
+        <li><b>Within 5 business days:</b> an acknowledgment, usually with an estimated date for the records. Weeks is normal; a few months for big requests isn't unusual.</li>
+        <li><b>Cost:</b> electronic copies are often free. Paper copies can cost up to 25¢ a page. Each request asks them to tell you before fees pass $25.</li>
+        <li><b>Some details may be withheld.</b> Companies often ask agencies to keep network maps confidential, and the law allows that for trade secrets and infrastructure security. Permits, franchise agreements, and the existence of public fiber usually aren't secret.</li>
+        <li><b>No reply?</b> Call the office with your reference number. Under the FOIL rules, an agency that never responds has legally denied your request, so you can appeal.</li>
+        <li><b>Denied?</b> You have 30 days to appeal in writing. <a href="#" id="showAppeal">Show the appeal letter</a></li>
+      </ul>
+      <div id="appealBox" hidden>
+        <div class="letter"><pre id="appeal"></pre><button class="btn ghost copybtn" data-copy="appeal" type="button">Copy appeal letter</button></div>
+      </div>
+      <p class="small">Free help with FOIL questions: <a href="https://opengovernment.ny.gov/freedom-information-law" target="_blank" rel="noopener">NY Committee on Open Government</a>.</p>
+    </section>
+
+    <section class="card">
+      <h2>While you wait: read the poles</h2>
+      <ul>
+        <li><b>Who owns them:</b> each utility pole has a metal tag with the owner's initials and a pole number. In New York, poles are usually shared by the electric company and the phone company.</li>
+        <li><b>Spotting fiber:</b> communications cables hang below the power lines. Fiber often has coiled loops of slack, or small closure cans labeled with a company name.</li>
+        <li><b>Where a network ends:</b> follow your road toward the nearest area with fiber and note the <b>last pole carrying that company's cable</b>. That's where their network really stops, and it makes a strong point when you ask them to extend it.</li>
+      </ul>
+    </section>
+  </section>
+
+  <p class="toast" id="toast" role="status" hidden></p>
+
+  <footer>
+    Facts from: <a href="https://mapmybroadband.dps.ny.gov/" target="_blank" rel="noopener">New York State broadband map</a> (addresses and providers) ·
+    <a href="https://www.dot.ny.gov/" target="_blank" rel="noopener">NYSDOT</a> roadway inventory ·
+    Addresses: <a href="https://photon.komoot.io/" target="_blank" rel="noopener">Photon</a> / US Census.
+    This page gives general information, not legal advice. Not affiliated with any internet provider or government agency.
+    <span id="version"></span>
+  </footer>
+</main>
+
+<script src="js/core.js"></script>
+<script src="js/providers-data.js"></script>
+<script src="js/api.js"></script>
+<script src="js/typeahead.js"></script>
+<script src="js/foil.js"></script>
+<script src="js/records.js"></script>
+</body>
+</html>

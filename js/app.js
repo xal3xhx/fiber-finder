@@ -2,7 +2,7 @@
 (function (FF) {
   "use strict";
   const C = FF.core, API = FF.api;
-  const VERSION = "1.2.0";
+  const VERSION = "1.3.0";
   const PALETTE = ["#A78BFA", "#F472B6", "#4DD0E1", "#FFA726", "#34D399", "#F87171", "#FACC15", "#60A5FA", "#C084FC", "#FB923C"];
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -23,98 +23,14 @@
   let map = null, layer = null;
 
   // ---------------- type-ahead ----------------
-  const SUG = { list: [], active: -1, timer: 0, ctl: null, seq: 0, lastQ: "" };
-  const qEl = $("q"), sugEl = $("sugg");
-  /** Bold the parts of a suggestion that match what was typed. */
-  function highlight(label, q) {
-    const words = q.toLowerCase().split(/[\s,]+/).filter((w) => w.length > 0);
-    return esc(label).replace(/[^\s,]+/g, (tok) => {
-      const lo = tok.toLowerCase();
-      const w = words.find((w) => lo.startsWith(w));
-      return w ? `<mark>${tok.slice(0, w.length)}</mark>${tok.slice(w.length)}` : tok;
-    });
-  }
-  function closeSug() {
-    sugEl.hidden = true; sugEl.innerHTML = ""; SUG.list = []; SUG.active = -1;
-    qEl.setAttribute("aria-expanded", "false"); qEl.removeAttribute("aria-activedescendant");
-  }
-  function setActive(i) {
-    SUG.active = i;
-    sugEl.querySelectorAll("li[role=option]").forEach((li, k) => li.setAttribute("aria-selected", String(k === i)));
-    if (i >= 0) { qEl.setAttribute("aria-activedescendant", "sug-" + i); const li = $("sug-" + i); if (li) li.scrollIntoView({ block: "nearest" }); }
-    else qEl.removeAttribute("aria-activedescendant");
-  }
-  function showSug(list, q, note) {
-    SUG.list = list; SUG.active = -1;
-    if (!list.length && !note) { closeSug(); return; }
-    sugEl.innerHTML = list.map((c, i) => {
-      const [l1, ...rest] = c.label.split(", ");
-      return `<li id="sug-${i}" role="option" aria-selected="false" data-i="${i}">${highlight(l1, q)}<span class="s2">${highlight(rest.join(", "), q)}</span></li>`;
-    }).join("") + (note ? `<li class="note" role="presentation">${esc(note)}</li>` : "");
-    sugEl.hidden = false; qEl.setAttribute("aria-expanded", "true");
-    $("suggLive").textContent = list.length ? `${list.length} suggestion${list.length > 1 ? "s" : ""}` : "";
-  }
-  function pickSug(i) {
-    const c = SUG.list[i];
-    if (!c) return;
-    qEl.value = c.label; SUG.lastQ = c.label;
-    closeSug();
-    if (SUG.ctl) SUG.ctl.abort();
-    clearTimeout(SUG.timer);
-    $("choices").hidden = true;
-    if (c.exact) { start(c, [c]); return; }
-    // a street without a house number: put the cursor at the front so they can type it
-    qEl.value = " " + c.label; qEl.focus(); qEl.setSelectionRange(0, 0);
-    showSug([], "", "Add your house number at the start, then pick your address.");
-  }
-  qEl.addEventListener("input", () => {
-    const q = qEl.value.trim();
-    clearTimeout(SUG.timer);
-    if (SUG.ctl) SUG.ctl.abort();
-    if (q.length < 4 || !/[a-z]{2}/i.test(q)) { closeSug(); return; }
-    SUG.timer = setTimeout(async () => {
-      const seq = ++SUG.seq, ctl = new AbortController();
-      SUG.ctl = ctl;
-      try {
-        const list = await API.suggest(q, ctl.signal, 5);
-        if (seq !== SUG.seq || qEl.value.trim() !== q || document.activeElement !== qEl) return;
-        SUG.lastQ = q;
-        showSug(list, q, list.length ? "" : "No matches yet; keep typing, or press Enter to search.");
-      } catch (e) {
-        if (e.name !== "AbortError" && seq === SUG.seq) closeSug(); // suggestions are optional; Enter still works
-      }
-    }, 250);
-  });
-  qEl.addEventListener("keydown", (e) => {
-    const n = SUG.list.length;
-    if (e.key === "ArrowDown") {
-      if (sugEl.hidden && n) { sugEl.hidden = false; qEl.setAttribute("aria-expanded", "true"); }
-      if (n) { e.preventDefault(); setActive((SUG.active + 1) % n); }
-    } else if (e.key === "ArrowUp") {
-      if (n) { e.preventDefault(); setActive(SUG.active <= 0 ? n - 1 : SUG.active - 1); }
-    } else if (e.key === "Enter") {
-      if (!sugEl.hidden && SUG.active >= 0) { e.preventDefault(); pickSug(SUG.active); }
-      else closeSug(); // falls through to the normal search
-    } else if (e.key === "Escape") {
-      if (!sugEl.hidden) { e.preventDefault(); closeSug(); }
-    } else if (e.key === "Tab") closeSug();
-  });
-  // pointerdown (not click) so the input doesn't blur first and close the list
-  sugEl.addEventListener("pointerdown", (e) => {
-    const li = e.target.closest("li[role=option]");
-    if (!li) return;
-    e.preventDefault();
-    pickSug(+li.dataset.i);
-  });
-  qEl.addEventListener("blur", () => setTimeout(closeSug, 150));
-  document.addEventListener("pointerdown", (e) => { if (!e.target.closest(".qwrap")) closeSug(); });
+  const TA = FF.typeahead.attach({ input: $("q"), list: $("sugg"), live: $("suggLive"), hideOnPick: [$("choices")], onPick: (c) => start(c, [c]) });
 
   // ---------------- search ----------------
   $("search").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const q = $("q").value.trim();
     if (!q) return;
-    closeSug(); clearTimeout(SUG.timer); if (SUG.ctl) SUG.ctl.abort();
+    TA.cancel();
     const btn = ev.submitter || $("search").querySelector("button");
     btn.disabled = true; btn.textContent = "Looking up…";
     $("choices").hidden = true;
@@ -158,6 +74,7 @@
     run.speed = { status: "loading", data: null };
     for (const s of run.sources) run.S[s] = { at: null, atErr: null, points: [], nearest: [], mode: "road", ringErr: {}, coveredMi: 0, enriched: new Map() };
     location.hash = "a=" + encodeURIComponent(loc.label) + "&ll=" + loc.lat.toFixed(6) + "," + loc.lon.toFixed(6) + (loc.state ? "&st=" + loc.state : "");
+    $("recordsLink").href = "records.html" + location.hash;
     $("intro").hidden = true;
     $("results").hidden = false;
     $("picked").hidden = false;

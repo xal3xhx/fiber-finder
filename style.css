@@ -165,3 +165,35 @@ footer{color:var(--muted);font-size:.8rem;border-top:1px solid var(--border);pad
 }
 
 em.hl{font-style:normal;color:var(--accent)}
+
+/* ---- navigation + records page ---- */
+a.brand{text-decoration:none}
+.topnav{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 4px}
+.topnav a{font-size:.86rem;padding:5px 11px;border-radius:999px;border:1px solid var(--border2);color:var(--muted);text-decoration:none}
+.topnav a:hover{border-color:var(--accent);color:var(--accent)}
+.topnav a[aria-current="page"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.steps{margin:0;padding-left:1.2em}
+.steps li{margin:0 0 8px}
+#builder .card,#how{margin:18px 0}
+.formgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px 16px;margin:4px 0 12px;align-items:end}
+.formgrid label{display:flex;flex-direction:column;gap:5px;font-size:.88rem;font-weight:600;color:var(--strong)}
+.formgrid label .small{font-weight:400}
+.formgrid label.wide{grid-column:1/-1}
+.formgrid input[type=text],.formgrid input[type=email],.formgrid input[type=tel],.formgrid select,.formgrid textarea{
+  font:inherit;font-weight:400;font-size:.95rem;padding:9px 11px;border-radius:8px;border:1px solid var(--border2);background:var(--surface);color:var(--text);width:100%;box-sizing:border-box}
+.formgrid input:focus,.formgrid select:focus,.formgrid textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-bg-strong)}
+.formgrid label:has(input[type=checkbox]){flex-direction:row;align-items:center;font-weight:400}
+.letter{border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;margin:0 0 14px;background:var(--surface)}
+.letter h3{margin:0 0 6px;font-size:1rem;color:var(--strong)}
+.letter .subj{font-size:.9rem;margin:8px 0;word-break:break-word;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline}
+.letter .subj .linkbtn{padding:9px 12px;min-height:40px;border:1px solid var(--border2);border-radius:6px;text-decoration:none;color:var(--accent)}
+.letter .tag{display:inline-block;min-width:1.6em;padding:1px 6px;margin-right:6px;border-radius:6px;background:var(--accent);color:var(--on-accent);font-size:.85rem;text-align:center}
+.letter pre{white-space:pre-wrap;word-break:break-word;font:inherit;font-size:.9rem;line-height:1.5;background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:12px 14px;margin:8px 0 10px}
+.records-cta{margin:18px 0}
+@media (max-width:600px){
+  .letter{padding:12px 10px;border-left:0;border-right:0;border-radius:0;margin:0 -10px 14px}
+  .letter pre{padding:10px;font-size:.88rem}
+  #builder .card{padding-left:12px;padding-right:12px}
+  .formgrid input[type=checkbox]{width:22px;height:22px}
+}
+.warn{color:var(--err, #d97706);font-weight:600}
